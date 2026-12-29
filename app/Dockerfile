@@ -12,4 +12,4 @@ RUN sed -i 's/^xgboost==/xgboost-cpu==/' requirements.txt && pip install --no-ca
 COPY app.py predict.py model.joblib ./
 
 EXPOSE 8501
-CMD ["streamlit", "run", "app.py", "--server.address=0.0.0.0", "--server.port=8501"]
+CMD ["streamlit", "run", "app.py", "--server.address=0.0.0.0", "--server.port=8501", "--browser.serverAddress=localhost", "--browser.gatherUsageStats=false"]
