@@ -1,6 +1,5 @@
 from html import escape
 
-import altair as alt
 import streamlit as st
 
 from predict import comparables, estimate_price
@@ -10,12 +9,13 @@ TYPICAL_ERROR = 31.9  # erreur relative médiane sur le test (%)
 NUMBERS = list(range(1, 10))
 
 st.set_page_config(page_title="ImmoPrix Nigeria", page_icon="🏠", layout="wide")
+page = st.query_params.get("page", "estimation")
 
 st.markdown("""
 <style>
-.stApp {background: #ffffff; color: #0f172a;}
+.stApp {background: #ffffff; color: #0f172a; overflow-x: hidden;}
 header[data-testid="stHeader"] {display: none;}
-.block-container {padding-top: 8rem; max-width: 1100px;}
+.block-container {padding-top: 10rem; padding-bottom: 0 !important; max-width: 1050px;}
 h3, p, li, th, td, [data-testid="stWidgetLabel"] p {color: #0f172a !important;}
 [data-baseweb="select"] > div, [data-testid="stNumberInput"] input,
 [data-testid="stNumberInput"] button {background: #ffffff !important; color: #0f172a !important;}
@@ -26,22 +26,44 @@ h3, p, li, th, td, [data-testid="stWidgetLabel"] p {color: #0f172a !important;}
 .stButton button p, .stDownloadButton button p {color: white !important;}
 .topbar {position: fixed; top: 0; left: 0; right: 0; z-index: 9999;
          background: linear-gradient(120deg, #0f766e, #14b8a6); color: white;
-         padding: 14px 24px; text-align: center; box-shadow: 0 4px 12px rgba(0,0,0,.12);}
+         padding: 12px 24px; text-align: center; box-shadow: 0 4px 12px rgba(0,0,0,.12);}
 .topbar .title {font-size: 1.8rem; font-weight: 800;}
+.nav a {display: inline-block; margin: 8px 6px 0; padding: 4px 18px; border-radius: 20px;
+        color: white !important; text-decoration: none; border: 1px solid rgba(255,255,255,.6);}
+.nav a.active {background: white; color: #0f766e !important; font-weight: 700;}
 .price {background: #ecfdf5; color: #064e3b; border: 2px solid #10b981;
-        border-radius: 18px; padding: 22px; text-align: center; margin: 14px 0;}
-.price .big {font-size: 2.8rem; font-weight: 800;}
-.grid {display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px;}
-.card {background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; color: #0f172a;}
+        border-radius: 18px; padding: 24px; text-align: center; margin: 18px 0;}
+.price .big {font-size: 3rem; font-weight: 800;}
+.grid {display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px;}
+.card {background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; padding: 14px; color: #0f172a;}
 .card small {color: #64748b; display: block;}
-.card b {font-size: 1.1rem;}
-.note {border-radius: 12px; padding: 12px 16px; margin: 10px 0;}
-.warn {background: #fffbeb; border: 1px solid #f59e0b; color: #78350f;}
-.info {background: #eff6ff; border: 1px solid #60a5fa; color: #1e3a8a;}
+.card b {font-size: 1.15rem;}
+.box {border-radius: 14px; padding: 14px 18px; margin: 14px 0;}
+.blue {background: #eff6ff; border: 1px solid #60a5fa; color: #1e3a8a;}
+.orange {background: #fffbeb; border: 1px solid #f59e0b; color: #78350f;}
+.footer {width: 100vw; margin-left: calc(50% - 50vw); margin-top: 50px; padding: 26px 0;
+         background: linear-gradient(120deg, #0f766e, #14b8a6); color: white; text-align: center;}
+.footer a {color: white !important; margin: 0 10px; font-weight: 700;}
+/* barre de défilement masquée : le défilement reste possible */
+html, body, [data-testid="stAppViewContainer"], [data-testid="stMain"] {scrollbar-width: none;}
+html::-webkit-scrollbar, body::-webkit-scrollbar, [data-testid="stAppViewContainer"]::-webkit-scrollbar,
+[data-testid="stMain"]::-webkit-scrollbar {display: none;}
+.intro {background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 16px; padding: 18px 22px;
+        margin-bottom: 18px; color: #134e4a;}
+.intro b {font-size: 1.15rem;}
 </style>
+""", unsafe_allow_html=True)
+
+
+def link(name, label):
+    active = "active" if page == name else ""
+    return f'<a class="{active}" href="?page={name}" target="_self">{label}</a>'
+
+
+st.markdown(f"""
 <div class="topbar">
   <div class="title">🏠 ImmoPrix Nigeria</div>
-  <div>Estimez le prix de vente affiché d'un bien immobilier</div>
+  <div class="nav">{link("estimation", "💰 Estimation")}{link("apropos", "ℹ️ À propos")}</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -56,14 +78,30 @@ def cards(items):
     st.markdown(f'<div class="grid">{html}</div>', unsafe_allow_html=True)
 
 
-def note(text, kind):
-    st.markdown(f'<div class="note {kind}">{text}</div>', unsafe_allow_html=True)
+def box(html, color):
+    st.markdown(f'<div class="box {color}">{html}</div>', unsafe_allow_html=True)
 
 
-tab_estimate, tab_about = st.tabs(["💰 Estimation", "ℹ️ À propos"])
+def recommend(state, town, title, budget):
+    """Autres villes du même État où ce type de bien est affiché sous le budget."""
+    found = comparables[(comparables["state"] == state) & (comparables["title"] == title)
+                        & (comparables["town"] != town) & (comparables["count"] >= 10)
+                        & (comparables["median"] <= budget)]
+    return found.sort_values("median", ascending=False).head(3)
 
-with tab_estimate:
-    st.subheader("📍 Localisation et type")
+
+def show_estimation():
+    st.markdown("""
+    <div class="intro">
+      <b>Bienvenue sur ImmoPrix Nigeria 👋</b><br>
+      Ce site estime le prix de vente affiché d'un logement au Nigeria à partir de sa localisation,
+      de son type et de ses pièces. Il aide un acheteur à vérifier un prix demandé et un vendeur à
+      situer le sien. L'estimation est calculée par un modèle de machine learning (XGBoost) entraîné
+      sur des annonces immobilières : elle reste indicative.
+      <br><br>1️⃣ Choisissez le lieu et le type &nbsp; 2️⃣ Indiquez les pièces &nbsp; 3️⃣ Cliquez sur « Estimer le prix »
+    </div>
+    """, unsafe_allow_html=True)
+    st.subheader("📍 Où se trouve le bien ?")
     col1, col2, col3 = st.columns(3)
     states = sorted(comparables["state"].unique())
     state = col1.selectbox("🗺️ État", states, index=states.index("Lagos"))
@@ -72,86 +110,96 @@ with tab_estimate:
                           index=towns.index("Lekki") if "Lekki" in towns else 0)
     title = col3.selectbox("🏡 Type de bien", sorted(comparables["title"].unique()))
 
-    st.subheader("🔑 Caractéristiques")
+    st.subheader("🔑 Que contient-il ?")
     col1, col2, col3, col4 = st.columns(4)
     bedrooms = col1.selectbox("🛏️ Chambres", NUMBERS, index=3)
     bathrooms = col2.selectbox("🛁 Salles de bain", NUMBERS, index=3)
     toilets = col3.selectbox("🚽 Toilettes", NUMBERS, index=4)
     parking_space = col4.selectbox("🚗 Places de parking", NUMBERS, index=3)
 
-    asked = st.number_input("🏷️ Prix demandé, en millions NGN (facultatif)",
+    asked = st.number_input("🏷️ Le vendeur demande combien ? (en millions NGN, facultatif)",
                             min_value=0.0, value=0.0, step=5.0)
 
-    if st.button("💰 Estimer le prix", type="primary", use_container_width=True):
-        house = {"bedrooms": bedrooms, "bathrooms": bathrooms, "toilets": toilets,
-                 "parking_space": parking_space, "title": title, "town": town, "state": state}
-        result = estimate_price(house)
-        price = result["price"]
-        median = result["similar_median"]
-        median_text = millions(median) + " NGN" if median else "aucune"
+    if not st.button("💰 Estimer le prix", type="primary", use_container_width=True):
+        return
 
-        st.markdown(f"""
-        <div class="price">
-          <div>Prix estimé</div>
-          <div class="big">{millions(price)} NGN</div>
-          <div>environ {millions(price * NGN_TO_XOF)} FCFA</div>
-        </div>
-        """, unsafe_allow_html=True)
+    house = {"bedrooms": bedrooms, "bathrooms": bathrooms, "toilets": toilets,
+             "parking_space": parking_space, "title": title, "town": town, "state": state}
+    result = estimate_price(house)
+    price = result["price"]
+    median = result["similar_median"]
+    count = result["similar_count"]
+    median_text = millions(median) + " NGN" if median else "pas d'annonce"
 
-        if asked > 0:
-            gap = (asked * 1e6 - price) / price * 100
-            position = "au-dessus" if gap > 0 else "en dessous"
-            meaning = ("écart dans la marge d'erreur habituelle du modèle"
-                       if abs(gap) <= TYPICAL_ERROR
-                       else "écart important, à vérifier avec d'autres annonces")
-            note(f"🏷️ Le prix demandé est <b>{abs(gap):.0f} % {position}</b> de l'estimation : {meaning}.",
-                 "info" if abs(gap) <= TYPICAL_ERROR else "warn")
+    st.markdown(f"""
+    <div class="price">
+      <div>Prix estimé pour votre bien</div>
+      <div class="big">{millions(price)} NGN</div>
+      <div>soit environ {millions(price * NGN_TO_XOF)} FCFA</div>
+    </div>
+    """, unsafe_allow_html=True)
 
-        st.subheader("📝 Récapitulatif de votre bien")
-        cards([("🗺️ État", state), ("🏙️ Ville", town), ("🏡 Type", title),
-               ("🛏️ Chambres", bedrooms), ("🛁 Salles de bain", bathrooms),
-               ("🚽 Toilettes", toilets), ("🚗 Parking", parking_space),
-               ("📊 Annonces comparables", result["similar_count"]),
-               ("⚖️ Médiane comparable", median_text)])
+    st.subheader("⚖️ En résumé")
+    lines = [f"Notre estimation pour <b>votre bien</b> : <b>{millions(price)} NGN</b>."]
+    if median:
+        lines.append(f"À {town}, un bien de type {title} est habituellement affiché à "
+                     f"<b>{millions(median)} NGN</b> ({count} annonces, toutes tailles confondues).")
+    if asked > 0:
+        gap = (asked * 1e6 - price) / price * 100
+        position = "plus cher" if gap > 0 else "moins cher"
+        verdict = ("C'est un écart habituel pour ce modèle." if abs(gap) <= TYPICAL_ERROR
+                   else "L'écart est grand : vérifiez avant d'accepter.")
+        lines.append(f"Le vendeur demande <b>{millions(asked * 1e6)} NGN</b>, soit "
+                     f"<b>{abs(gap):.0f} % {position}</b> que notre estimation. {verdict}")
+    box("<br><br>".join(lines), "blue")
 
-        for warning in result["warnings"]:
-            note(f"⚠️ {warning}", "warn")
+    budget = asked * 1e6 if asked > 0 else price
+    st.subheader("💡 D'autres quartiers à regarder")
+    st.write(f"Votre budget : **{millions(budget)} NGN**. Voici où, dans l'État de {state}, "
+             f"un bien de type {title} coûte habituellement moins que ce montant.")
+    found = recommend(state, town, title, budget)
+    if found.empty:
+        st.write("Aucun autre quartier avec assez d'annonces ne correspond à ce budget.")
+    else:
+        for _, row in found.iterrows():
+            box(f"🏙️ <b>{row['town']}</b> : habituellement {millions(row['median'])} NGN, "
+                f"soit {millions(budget - row['median'])} NGN de moins que votre budget "
+                f"(d'après {row['count']} annonces).", "blue")
+        st.caption("Ce sont des idées de quartiers, pas des maisons précises à vendre.")
 
-        summary = "\n".join([
-            "ImmoPrix Nigeria : récapitulatif",
-            f"Bien : {title} à {town} ({state})",
-            f"Chambres : {bedrooms}, salles de bain : {bathrooms}, "
-            f"toilettes : {toilets}, parking : {parking_space}",
-            f"Prix estimé : {millions(price)} NGN",
-            f"Médiane comparable : {median_text}",
-            "Estimation indicative, non garantie.",
-        ])
-        st.download_button("⬇️ Télécharger le récapitulatif", summary,
-                           file_name="estimation.txt", on_click="ignore")
+    points = ["C'est une <b>estimation</b>, pas un prix garanti.",
+              "Une fois sur deux, elle s'écarte de plus de 32 % du prix affiché."]
+    points += result["warnings"]
+    box("<b>⚠️ À savoir</b><br>" + "<br>".join(f"• {p}" for p in points), "orange")
 
-        town_data = comparables[(comparables["state"] == state)
-                                & (comparables["town"] == town)].copy()
-        town_data["millions"] = town_data["median"] / 1e6
-        st.subheader(f"📈 Prix médian par type à {town} (millions NGN)")
-        chart = (alt.Chart(town_data)
-                 .mark_bar(color="#0f766e")
-                 .encode(x=alt.X("millions:Q", title="millions NGN"),
-                         y=alt.Y("title:N", sort="-x", title=None),
-                         tooltip=["title", "count", "millions"])
-                 .properties(background="#ffffff")
-                 .configure_axis(labelColor="#0f172a", titleColor="#0f172a", labelLimit=250))
-        st.altair_chart(chart, use_container_width=True, theme=None)
+    st.subheader("📝 Récapitulatif")
+    cards([("💰 Prix estimé", millions(price) + " NGN"),
+           ("💱 En FCFA", millions(price * NGN_TO_XOF)),
+           ("🗺️ État", state), ("🏙️ Ville", town), ("🏡 Type", title),
+           ("🛏️ Chambres", bedrooms), ("🛁 Salles de bain", bathrooms),
+           ("🚽 Toilettes", toilets), ("🚗 Parking", parking_space)])
 
-        note(f"ℹ️ Sur le test, une estimation sur deux s'écarte de plus de "
-             f"{str(TYPICAL_ERROR).replace('.', ',')} % du prix affiché.", "info")
+    summary = "\n".join([
+        "ImmoPrix Nigeria : récapitulatif",
+        f"Bien : {title} à {town} ({state})",
+        f"Chambres : {bedrooms}, salles de bain : {bathrooms}, "
+        f"toilettes : {toilets}, parking : {parking_space}",
+        f"Prix estimé : {millions(price)} NGN ({millions(price * NGN_TO_XOF)} FCFA)",
+        f"Prix habituel pour ce type dans la ville : {median_text}",
+        "Estimation indicative, non garantie.",
+    ])
+    st.write("")
+    st.download_button("⬇️ Télécharger le récapitulatif", summary,
+                       file_name="estimation.txt", on_click="ignore")
 
-with tab_about:
+
+def show_about():
     st.subheader("🔬 Méthode")
     st.markdown("Sept modèles comparés par validation croisée sur 10 920 annonces, "
                 "puis le meilleur évalué sur 2 731 annonces jamais utilisées.")
-    st.subheader("🏆 Comparaison (validation croisée)")
+    st.subheader("🏆 Comparaison (plus l'erreur est basse, mieux c'est)")
     st.markdown("""
-| Modèle | MAE (millions NGN) |
+| Modèle | Erreur moyenne (millions NGN) |
 |---|---|
 | **XGBoost** | **76,4** |
 | Gradient Boosting | 77,5 |
@@ -162,11 +210,26 @@ with tab_about:
 | Régression linéaire | 82,3 |
 | Référence (médiane) | 129,2 |
 """)
-    st.markdown("**XGBoost sur le test :** MAE de 76,2 millions NGN et R² de 0,475.")
+    st.markdown("**XGBoost sur le test :** erreur moyenne de 76,2 millions NGN et R² de 0,475.")
     st.subheader("⚠️ Limites")
     st.markdown("""
 - Prix d'annonces, pas de ventes conclues.
 - Ni surface, ni date, ni état du bien.
 - Biens chers, Block of Flats et villes rares moins bien estimés.
 """)
-    st.caption("Projet L3 Big Data, UCAO-UUT.")
+
+
+if page == "apropos":
+    show_about()
+else:
+    show_estimation()
+
+st.markdown("""
+<div class="footer">
+  <b>🏠 ImmoPrix Nigeria</b><br>
+  <a href="?page=estimation" target="_self">Estimation</a>
+  <a href="?page=apropos" target="_self">À propos</a>
+  <a href="https://github.com/Ricardo1826/prix-immobilier-nigeria">GitHub</a><br>
+  Projet de Richard GNALOU · L3 Big Data · UCAO-UUT · 2026
+</div>
+""", unsafe_allow_html=True)
